@@ -128,6 +128,13 @@ body.prog-on .progview{display:block}
 #progCustom{width:100%;min-height:80px;background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:7px 10px;color:var(--bone);font-family:var(--mono);font-size:13px}
 .ptitle{font-family:var(--mono);font-size:22px;font-weight:400;margin:0 0 4px}
 .psub{color:var(--bone-dim);font-size:14px;margin:0 0 18px;max-width:72ch}
+.phelp{font-size:12px;line-height:1.5;color:var(--bone-dim);margin:6px 0 0}
+.phelp code{font-family:var(--mono);font-size:11.5px;color:var(--bone)}
+.phelp.bad{color:var(--bad)}
+.phelp.bad b{font-family:var(--mono);font-weight:400}
+.pslot.unread{cursor:default}
+.pslot.unread .psym{color:var(--bad);border-bottom:1px dashed var(--bad)}
+.pslot.unread .ptag{color:var(--bad)}
 .pchart{width:100%}
 .psys{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:22px;border-left:1px solid var(--bone-dim)}
 @media (max-width:900px){.psys{grid-template-columns:repeat(2,1fr)}}
@@ -288,8 +295,10 @@ body.prog-on .progview{display:block}
     <select id="progKey"></select>
   </div>
   <div class="group prog-ctl" id="progCustomBox" style="display:none">
-    <label class="lbl" for="progCustom">Chords, with bar lines</label>
-    <textarea id="progCustom" spellcheck="false">Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |</textarea>
+    <label class="lbl" for="progCustom">Your chords</label>
+    <textarea id="progCustom" spellcheck="false" aria-describedby="progHelp progMsg">Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |</textarea>
+    <p class="phelp bad" id="progMsg" role="status" hidden></p>
+    <p class="phelp" id="progHelp">One line per system. <code>|</code> ends a bar, <code>/</code> holds a beat, <code>%</code> repeats the bar:<br><code>Dm7 G7 | Cmaj7 | % |</code><br><code>Dm7 / / G7 | C6 |</code><br>With no bar lines, each chord gets a bar.</p>
   </div>
   <div class="group">
     <span class="lbl">Structure</span>
@@ -717,6 +726,74 @@ Object.values(TUNES).forEach(t => { if(t.same) t.text = TUNES[t.same].text; });
 Object.entries(TUNES).forEach(([k,t]) => { t.tune = true; PROGS['tune_'+k] = t; });
 /* ===== end shared progressions ===== */
 
+/* ===== chart reader — Shell Builder only (Dec 2026) =====
+   A student typed his own progression and it did not lay out as he expected: the shared parser
+   above drops any symbol it cannot read without a word, reads "/" as "the same chord again" and
+   ignores line breaks. That parser is kept byte-identical with Inversion Drill, so it is left
+   alone and typed charts come through here instead. Presets still use parseInput.
+   - commas and semicolons separate like spaces; "||", "|:" and ":|" are bar lines
+   - with no bar line anywhere, every chord is a bar
+   - "/" is a beat: the chord before it holds (Dm7 / / G7 is three beats and one)
+   - "%" alone in a bar (or a bar of nothing but slashes) repeats the bar before it
+   - each typed line is a system, wrapped at four bars; one line alone wraps at four
+   - a symbol that cannot be read stays in its place, marked, and is listed under the field
+   Returns {bars:[[token]], systems:[[bar index]], bad:[{raw, bar}]}. */
+function chartSym(raw){
+  let t = raw.replace(/[.,;:]+$/,'');
+  if(/^n\.?c\.?$/i.test(t)) return {kind:'rest', raw};
+  if(/^[a-g]/.test(t)) t = t[0].toUpperCase()+t.slice(1);
+  const m = t.match(/^([A-G][#b♭♯]?)(.*)$/);
+  if(!m) return {kind:'bad', raw};
+  const suf = m[2].replace(/△/g,'Δ').replace(/6\/9/,'69')
+    .replace(/^(major|Major|maj|Maj|MAJ|ma|Ma|MA|M)(?![a-z])/,'maj')
+    .replace(/^(minor|Minor|min|Min|MIN|mi|Mi|MI)(?![a-z])/,'m');
+  const tok = parseChordToken(m[1]+suf);
+  tok.raw = raw;
+  return tok;
+}
+function readChart(text){
+  const bars = [], systems = [], bad = [];
+  const clean = text.replace(/[,;]/g,' ').replace(/[‖｜¦]/g,'|').replace(/\|:|:\||\|\|/g,'|');
+  const barred = clean.includes('|');
+  const lines = clean.split(/\n/).map(l=>l.trim()).filter(l=>l.replace(/\|/g,'').trim());
+  const isHold = w => w==='/', isRep = w => /^(%|x)$/i.test(w);
+  let lastChord = null;
+  const addBar = words => {
+    const prevBar = bars[bars.length-1];
+    if(words.every(w=>isHold(w)||isRep(w))){            // a whole-bar repeat
+      if(prevBar) bars.push(prevBar.map(t=>({...t})));
+      return;
+    }
+    const bar = [];
+    words.forEach(w=>{
+      if(isHold(w)){ const t = bar[bar.length-1]; if(t) t.beats = (t.beats||1)+1; else if(lastChord) bar.push({...lastChord, beats:1}); return; }
+      if(isRep(w)){ if(lastChord) bar.push({...lastChord, beats:undefined}); return; }
+      const t = chartSym(w);
+      if(t.kind==='bad') bad.push({raw:w, bar:bars.length+1});
+      if(t.kind==='chord') lastChord = t;
+      bar.push(t);
+    });
+    if(bar.some(t=>t.beats)) bar.forEach(t=>{ t.beats = t.beats||1; });
+    if(bar.length) bars.push(bar);
+  };
+  lines.forEach(line=>{
+    const from = bars.length;
+    if(barred) line.split('|').forEach(seg=>{ const w = seg.trim().split(/\s+/).filter(Boolean); if(w.length) addBar(w); });
+    else {
+      /* no bar lines: a chord starts a bar and takes the slashes that follow it */
+      let cur = null;
+      line.split(/\s+/).filter(Boolean).forEach(w=>{
+        if(isHold(w) && cur) cur.push(w);
+        else { if(cur) addBar(cur); cur = [w]; }
+      });
+      if(cur) addBar(cur);
+    }
+    for(let i=from; i<bars.length; i+=4) systems.push(Array.from({length:Math.min(4, bars.length-i)}, (_,j)=>i+j));
+  });
+  return {bars, systems, bad};
+}
+/* ===== end chart reader ===== */
+
 /* ---------- through changes: shells through the progressions and tunes ---------- */
 const prog = {id:'ii51maj', pc:0};
 let ac = null;
@@ -1071,8 +1148,15 @@ function renderProg(keepKey){
   el('progCustomBox').style.display = p.text===null ? '' : 'none';
   el('progKeyBox').style.display = p.tmpl ? '' : 'none';
   el('progKey').value = prog.pc;
-  const text = p.text===null ? el('progCustom').value : (p.tmpl ? inKey(prog.pc, p.tmpl) : p.text);
-  const voiced = progVoiceLead(parseInput(text));
+  /* a typed chart goes through the forgiving reader and keeps its own line breaks; presets do not */
+  const chart = p.text===null ? readChart(el('progCustom').value) : null;
+  const voiced = progVoiceLead(chart ? chart.bars : parseInput(p.tmpl ? inKey(prog.pc, p.tmpl) : p.text));
+  const systems = chart ? chart.systems : [];
+  if(!chart) for(let i=0;i<voiced.length;i+=4) systems.push(voiced.slice(i,i+4).map((_,j)=>i+j));
+  const escH = t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const msg = el('progMsg');
+  msg.hidden = !(chart && chart.bad.length);
+  if(chart && chart.bad.length) msg.innerHTML = "Can't read "+chart.bad.map(b=>'<b>'+escH(b.raw)+'</b> (bar '+b.bar+')').join(', ')+'. The rest is drawn.';
   progVoiced = voiced.flat();
   /* hold the selection only while that chord is still in the chart */
   if(progPick && !progVoiced.some(it=>it.key===progPick)) progPick = null;
@@ -1091,19 +1175,24 @@ function renderProg(keepKey){
      after the bar that was tapped. */
   progNarrow = matchMedia('(max-width:560px)').matches;
   let h = '<div class="pchart">';
-  for(let i=0;i<voiced.length;i+=4){
+  if(chart && !voiced.length) h += '<p class="phelp">Type some chords to see them here.</p>';
+  for(const sysBars of systems){
     let picked = null, sys = '';
-    voiced.slice(i,i+4).forEach((bar,j)=>{
-      const bi = i+j;
+    sysBars.forEach(bi=>{
+      const bar = voiced[bi];
       let hasPick = false;
-      sys += `<div class="pbarr${bi===voiced.length-1?' last':''}"><span class="pbn">${bi+1}</span><div class="pslots" style="grid-template-columns:${bar.length===3?'2fr 1fr 1fr':'repeat('+Math.max(2,bar.length)+',1fr)'}">`;
+      /* typed slashes place each chord on its beat; otherwise chords share the bar evenly */
+      const cols = bar.length>1 && bar[0].ch.beats ? bar.map(it=>it.ch.beats+'fr').join(' ')
+                 : bar.length===3 ? '2fr 1fr 1fr' : 'repeat('+Math.max(2,bar.length)+',1fr)';
+      sys += `<div class="pbarr${bi===voiced.length-1?' last':''}"><span class="pbn">${bi+1}</span><div class="pslots" style="grid-template-columns:${cols}">`;
       bar.forEach(it=>{
         if(it.v){
           it.bar = bi+1;
           if(it.key===progPick){ picked = it; hasPick = true; }
           const name = label(it.ch);
           sys += `<div class="pslot${it.key===progPick?' sel':''}" data-key="${it.key}" data-notes='${JSON.stringify(it.v.notes.map(n=>({s:n.s,f:n.f})))}'>${diagram(it.v,{ghost:true,W:104})}<span class="ptag">${it.v.rs===6?'6R':'5R'} · ${it.v.rf}fr${it.edited?' · edited':''}</span><span class="psym">${fmt(name, it.ch.rootName)}</span></div>`;
-        } else sys += `<div class="pslot"><span class="ptag">no shell for this symbol</span><span class="psym">${it.ch.raw}</span></div>`;
+        } else if(it.ch.kind==='rest') sys += `<div class="pslot"><span class="ptag">no chord</span><span class="psym">N.C.</span></div>`;
+        else sys += `<div class="pslot unread"><span class="ptag">can't read this</span><span class="psym">${escH(it.ch.raw)}</span></div>`;
       });
       sys += '</div><div class="pbeats">'+'<span class="pbeat"><i class="pslash"></i></span>'.repeat(4)+'</div></div>';
       if(progNarrow && hasPick) sys += editorHTML(picked);

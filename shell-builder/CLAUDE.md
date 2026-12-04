@@ -319,3 +319,36 @@ requested the quality; the extension list is mine, awaiting his check.
 
 ## Practice strip (Sep 2026)
 Carries the shared bottom strip (Metronome and Benchmarks; this page's list is generated from `briefs/benchmarks.md` — edit it there and run `node scripts/benchmarks-sync.js`) — see root `CLAUDE.md`, "Practice strip". Synced from `arpeggios-deck` by `scripts/strip-sync.js`; never hand-edit the copy. Strums are one-shots, not timekeeping, so nothing calls `pfMetronomeStop()`.
+
+## Typed charts: the forgiving reader (Dec 2026)
+A student typed his own progression and it did not lay out as he expected.
+The shared parser dropped any symbol it could not read without a word
+(`Cmi7`, `Cma7`, `CM`, `C△7`, `dm7`, `Dm7,`), read `/` as "the same chord
+again" (so `Dm7 / / /` drew four shells in a bar), made `%` repeat the last
+chord and not the last bar, lost the 9 of `C6/9`, and ignored line breaks.
+
+- `readChart` / `chartSym`, between `===== chart reader =====` markers, sit
+  outside the shared block. **The shared parser is untouched** and still
+  byte-identical with Inversion Drill; presets still go through `parseInput`
+  and four-bar systems, verified unchanged.
+- Rules: commas and semicolons separate like spaces; `||`, `|:`, `:|` are bar
+  lines; with no bar line anywhere each chord is a bar; `/` is a beat the
+  chord before it holds, and sets the bar's column widths (`Dm7 / / G7` is
+  3fr 1fr); `%` alone, or a bar of nothing but slashes, repeats the bar
+  before; each typed line is a system, wrapped at four bars; `N.C.` is a rest.
+- A symbol that cannot be read stays in its slot, marked, and is named with
+  its bar number under the field (`#progMsg`). It is escaped before it
+  reaches the page. Voice leading skips it.
+- A short format example sits under the field (`#progHelp`).
+- Diagram clicks audited for the "no click changes a selector" rule (see
+  triad-voicings/CLAUDE.md): Build and quiz diagrams strum; a chord in Through
+  changes strums and opens its own editor. None touches a sidebar control.
+
+### Deferred
+- Porting the reader to Inversion Drill, Voice Leading and Box Buddy, which
+  still drop unread symbols silently.
+- A plain triad (`C`, `C/E`) is still read as a 6 chord by the shared parser,
+  and the slash-chord bass is ignored.
+- The Structure list is one state shared by Build and Through changes.
+- Proposal only, not built: merging with Triad Voicings. See
+  triad-voicings/CLAUDE.md.

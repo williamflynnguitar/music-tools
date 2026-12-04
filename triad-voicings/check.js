@@ -23,7 +23,7 @@ const chunks = src.split("<script>").map(c => c.split("</script>")[0]);
 const js = chunks.filter(c => c.includes("const OPEN =") || c.includes("function boxSVG")).join("\n");
 const E = new Function(js + `; return { OPEN, ROOTS, KEYS, TRI, INV, CSETS, OROWS, MAXF, OPEN_SPAN,
   toneNames, closedAll, closedLowest, openPlacements, openRow, diatonicTriads, keySpell,
-  entryNote, harmonizations, keyRun, lyDocument, boxSVG, chordStaffSVG, pcOf,
+  entryNote, harmonizations, keyRun, keyFit, upNeckSVG, lyDocument, boxSVG, chordStaffSVG, pcOf,
   TBN, TBN_IV, TBN_TEXT, tbnRuled, tbnCells, tbnTriad, tbnSymbols, tbnLookup, tbnRule, tbnAnswer,
   tbnShapes, tbnChoose, tbnBassMidi, tbnSystemSVG, tbnStaffBottom, tbnSymLines, pretty };`)();
 
@@ -369,6 +369,38 @@ for (const key of ["C","F","Bb","Eb","Ab","Db","F#","B","E","A","D","G"])
     if (err.code === "ENOENT") console.log("lilypond not installed — round-trip skipped");
     else fail("lilypond rejected " + f + ":\n" + (err.stderr || "").toString().slice(-1500));
   }
+}
+// 10. Dec 2026: the harmonization setting is never swapped. keyFit keeps the role and, where the
+//     shape falls off the nut at the lowest entry note, starts on the next in-key note that fits.
+{
+  let shifted = 0, maxF = 0;
+  for (const sk of ['major', 'harm']) for (const key of E.KEYS)
+    for (const set of [...Object.keys(E.CSETS), 'open-top', 'open-middle', 'open-bottom'])
+      for (let role = 0; role < 3; role++) {
+        const f = E.keyFit(key, sk, set, role), tag = `keyFit ${key}/${sk}/${set}/${role}`;
+        if (!set.startsWith('open')) ok(!!f, tag + ': a closed set must always fit');
+        if (!f) continue;
+        ok(f.h.as === ['root', '3rd', '5th'][role], tag + ': role changed');
+        ok(f.run.length === 8 && f.run.every(c => c.notes && c.notes.every(n => n.f >= 0)), tag + ': unplayable run');
+        ok(new Set(f.run.map(c => c.inv)).size === 1, tag + ': inversion not fixed');
+        ok(f.run.filter(c => c.deg === 0).length >= 1, tag + ': no I chord in the run');
+        ok(f.run[0].notes[2].midi === f.e.midi || set.startsWith('open'), tag + ': run does not start on the entry note');
+        const lowest = E.harmonizations(key, sk, set)[role];
+        ok((f.skip === 0) === lowest.playable, tag + ': skipped though the lowest entry fits, or the reverse');
+        if (f.skip === 0) ok(JSON.stringify(f.run) === JSON.stringify(E.keyRun(key, sk, set, role)), tag + ': differs from keyRun');
+        else { shifted++; ok(!E.harmonizations(key, sk, set, f.skip - 1)[role].playable, tag + ': not the lowest fitting start'); }
+        f.run.forEach(c => c.notes.forEach(n => { maxF = Math.max(maxF, n.f); }));
+      }
+  ok(maxF <= 19, 'keyFit: a shifted run climbs to fret ' + maxF);
+  console.log(`keyFit: ${shifted} role×key×set combinations start above the lowest entry note; highest fret ${maxF}`);
+  const ex8 = E.keyFit('F', 'major', '234', 0);
+  ok(ex8.skip === 0 && ex8.run.map(c => c.rn).join(' ') === 'V vi vii° I ii iii IV V', 'Ex. 8 must be untouched by keyFit');
+  // up the neck: one closed set, every inversion and octave, the open-string voicing first
+  const svg = E.upNeckSVG([{ notes: [{ s: 4, f: 0, deg: '5' }, { s: 3, f: 0, deg: 'R' }, { s: 2, f: 0, deg: '3' }], inv: 2, bassName: 'D', on: true }]);
+  ok(!/data-cs|cursor:pointer[^>]*data-c[sf]/.test(svg) && (svg.match(/data-ns=/g) || []).length === 3, 'upNeck: only the dots are click targets');
+  const g234 = [0, 1, 2].flatMap(inv => E.closedAll(7, 'maj', '234', inv)).sort((a, b) => a.low - b.low);
+  ok(g234.length === 4 && g234[0].inv === 2 && sig(g234[0].notes) === '4:0 3:0 2:0', 'G on 2-3-4 should start with the open strings in 2nd inversion');
+  ok(!/data-cs=/.test(src) && !/change the root/.test(src), 'the neck must not carry click-to-change-root');
 }
 console.log(fails ? `${fails} FAILED of ${checks} checks` : `all ${checks} checks passed`);
 process.exit(fails ? 1 : 0);

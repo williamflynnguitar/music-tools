@@ -20,7 +20,7 @@
 /* Repeated taps must not hand the browser a double-tap zoom (Sep 2026):
    tapping a chord twice to hear it again zoomed the page on iOS and the
    controls had to be pinched back out. Pinch zoom is untouched. */
-button,.card,.check,rect[data-cs],rect[data-tb]{touch-action:manipulation}
+button,.card,.check,circle[data-ns],rect[data-tb]{touch-action:manipulation}
 
 :root{
   --ink:#0b1a1f; --petrol:#123640; --petrol-2:#1a4551; --line:#2a5461;
@@ -64,6 +64,7 @@ select,input[type=number]{width:100%;background:var(--ink);border:1px solid var(
 .sets.dimmed{opacity:.35;pointer-events:none}
 .setsNote{font-family:var(--mono);font-size:11px;color:var(--bone-dim);margin:6px 0 0}
 .check input{accent-color:var(--brass);width:auto}
+.btn:disabled{opacity:.4;cursor:default}
 .btn{background:var(--brass);color:var(--ink);border:0;border-radius:4px;padding:8px 16px;cursor:pointer}
 .btn.quiet{background:transparent;color:var(--bone);border:1px solid var(--line)}
 .tempo{display:flex;gap:8px;align-items:center}
@@ -84,12 +85,24 @@ select,input[type=number]{width:100%;background:var(--ink);border:1px solid var(
 .card .tag{font-size:12px;color:var(--bone-dim);margin-top:2px;line-height:1.3;min-height:16px}
 .card svg{display:block;margin:4px auto 0}
 .card .rn{font-family:var(--mono);font-size:12px;color:var(--brass)}
+/* key study: the numeral is the label, and the I chord is marked so the walk's start is not mistaken for home */
+#ksRow .card .rn{font-size:20px;line-height:1.15;color:var(--bone)}
+#ksRow .card.home{border-color:var(--brass);background:var(--petrol);box-shadow:0 0 0 1px var(--brass)}
+#ksRow .card.home .rn{color:var(--brass)}
+#ksRow .card .hm{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass);min-height:14px}
+.ksSetting{font-family:var(--mono);font-size:15px;color:var(--brass);margin:0 0 6px}
+.ksCap{font-size:14px;margin:0 0 6px;max-width:64ch}
 .chips{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:6px;min-height:22px}
 .chips button{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);background:transparent;border-radius:10px;padding:2px 8px;cursor:pointer;color:var(--bone-dim)}
 .chips button[aria-pressed=true]{border-color:var(--brass);color:var(--brass)}
 .neckbox{margin-top:22px;background:var(--petrol);border-radius:6px;padding:12px 14px 8px}
 .neckbox h3{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--bone-dim);margin:0 0 6px}
 .neckbox svg{width:100%;height:auto;display:block}
+/* the same labels as text: the neck drawing shrinks with the page, this does not */
+.neckList{margin:8px 0 6px;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.neckList li b{font-weight:400;color:var(--bone)}
+.neckList li{color:var(--bone-dim)}
+.neckList li.on b{color:var(--brass)}
 .hint{font-size:13px;color:var(--bone-dim);margin-top:16px;max-width:64ch}
 
 .choices4{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,180px));gap:10px}
@@ -239,9 +252,12 @@ rect[data-tb]:focus-visible{stroke:var(--brass);stroke-width:.16}
   <div class="group ks-ctl" style="display:none">
     <span class="lbl">String set (closed) or open row</span>
     <div class="sets" id="ksSets"></div>
+    <p class="setsNote" id="ksSetsNote" hidden>showing every closed set. Play and Download use the picked one</p>
+    <label class="check"><input type="checkbox" id="ksAll"> all sets</label>
   </div>
   <div class="group ks-ctl" style="display:none">
     <span class="lbl">Harmonize the entry note as</span>
+    <p class="setsNote" style="margin:0 0 6px">stays as you set it when the key or set changes</p>
     <div class="harm" id="harm"></div>
   </div>
   <div class="group ks-ctl" style="display:none">
@@ -328,12 +344,14 @@ rect[data-tb]:focus-visible{stroke:var(--brass);stroke-width:.16}
     <h2 class="title" id="title"></h2>
     <p class="sub" id="sub"></p>
     <div id="rows"></div>
-    <div class="neckbox" id="neckbox"><h3 id="neckTitle"></h3><div id="neck"></div></div>
+    <div class="neckbox" id="neckbox"><h3 id="neckTitle"></h3><div id="neck"></div><ol class="neckList" id="neckList" hidden></ol></div>
   </div>
   <div id="stKey" style="display:none">
     <h2 class="title" id="ksTitle"></h2>
+    <p class="ksSetting" id="ksSetting"></p>
+    <p class="ksCap" id="ksCap"></p>
     <p class="sub" id="ksSub"></p>
-    <div class="row" id="ksRow"></div>
+    <div id="ksRow"></div>
     <p class="hint" id="ksHint"></p>
   </div>
   <div id="stTbn" style="display:none">
@@ -531,10 +549,12 @@ function keySpell(keyName, scaleKey){          // 7 note names of the scale
    'open-top' / 'open-middle' / 'open-bottom'. */
 const ksOpenRow = setId => setId.startsWith('open-') ? setId.slice(5) : null;
 const ksTopString = setId => { const r = ksOpenRow(setId); return r ? OROWS[r].s : CSETS[setId].strings[2]; };
-function entryNote(keyName, scaleKey, setId){  // lowest in-key note on the set's top string
+function entryNote(keyName, scaleKey, setId, skip){  // lowest in-key note on the set's top string; skip = in-key steps above it
   const tonicPc = pcOf(keyName), sc = SCALEDEF[scaleKey];
   const top = ksTopString(setId);
-  let f = 0; while(!sc.some(d=>(tonicPc+d)%12 === (OPEN[top]+f)%12)) f++;
+  const inKey = f => sc.some(d=>(tonicPc+d)%12 === (OPEN[top]+f)%12);
+  let f = 0; while(!inKey(f)) f++;
+  for(let k=skip||0; k>0; k--){ f++; while(!inKey(f)) f++; }
   const deg = sc.findIndex(d=>(tonicPc+d)%12 === (OPEN[top]+f)%12);
   return {string:top, fret:f, midi:OPEN[top]+f, deg};
 }
@@ -555,9 +575,9 @@ function openVoice(tri, openInv, topMidi, topString){
   }
   return best;
 }
-function harmonizations(keyName, scaleKey, setId){    // the 3 diatonic triads containing the entry note
+function harmonizations(keyName, scaleKey, setId, skip){    // the 3 diatonic triads containing the entry note
   const tri = diatonicTriads(pcOf(keyName), scaleKey), names = keySpell(keyName, scaleKey);
-  const e = entryNote(keyName, scaleKey, setId);
+  const e = entryNote(keyName, scaleKey, setId, skip);
   // the choice fixes the inversion via the top-voice degree: closed top
   // R/3/5 → 1st/2nd/root; open top R/3/5 → 2nd/root/1st
   const invs = ksOpenRow(setId) ? [2,0,1] : [1,2,0];
@@ -565,7 +585,7 @@ function harmonizations(keyName, scaleKey, setId){    // the 3 diatonic triads c
            {as:'3rd',  chordDeg:(e.deg+5)%7, inv:invs[1]},
            {as:'5th',  chordDeg:(e.deg+3)%7, inv:invs[2]} ]
     .map((h,i)=>{
-      const run = keyRunRaw(keyName, scaleKey, setId, h);
+      const run = keyRunRaw(keyName, scaleKey, setId, h, skip);
       return {...h, sym:names[h.chordDeg]+TRI[tri[h.chordDeg].q].sym, tri:tri[h.chordDeg],
         playable: run.every(c=>c.notes && c.notes.every(n=>n.f>=0))};   // a low entry can push a voice off the nut
     });
@@ -573,11 +593,21 @@ function harmonizations(keyName, scaleKey, setId){    // the 3 diatonic triads c
 function keyRun(keyName, scaleKey, setId, choice){
   return keyRunRaw(keyName, scaleKey, setId, harmonizations(keyName, scaleKey, setId)[choice]);
 }
-function keyRunRaw(keyName, scaleKey, setId, h){
+/* The harmonization the student chose (role 0/1/2 = entry note is the root / 3rd / 5th) is never
+   swapped for another one. Where its first chord would fall off the nut at the lowest entry note,
+   the walk starts on the next in-key note up where the shape fits (William, 2026-12-03). */
+function keyFit(keyName, scaleKey, setId, role){
+  for(let skip=0; skip<7; skip++){
+    const h = harmonizations(keyName, scaleKey, setId, skip)[role];
+    if(h.playable) return {skip, h, e:entryNote(keyName, scaleKey, setId, skip), run:keyRunRaw(keyName, scaleKey, setId, h, skip)};
+  }
+  return null;
+}
+function keyRunRaw(keyName, scaleKey, setId, h, skip){
   const tonicPc = pcOf(keyName), sc = SCALEDEF[scaleKey];
   const triads = diatonicTriads(tonicPc, scaleKey), names = keySpell(keyName, scaleKey);
   const open = ksOpenRow(setId);
-  const strings = open ? null : CSETS[setId].strings, e = entryNote(keyName, scaleKey, setId);
+  const strings = open ? null : CSETS[setId].strings, e = entryNote(keyName, scaleKey, setId, skip);
   const out = []; let topMidi = e.midi;
   for(let i=0; i<8; i++){
     const td = (e.deg+i)%7, cd = (h.chordDeg+i)%7, tri = triads[cd];
@@ -598,7 +628,7 @@ function keyRunRaw(keyName, scaleKey, setId, h){
       notes = [ {s:strings[0], midi:b}, {s:strings[1], midi:m}, {s:strings[2], midi:topMidi} ]
         .map(n=>({...n, f:n.midi-OPEN[n.s], deg:TRI[tri.q].degs[degOf(n.midi)], name:tn[degOf(n.midi)]}));
     }
-    out.push({notes, rootName, q:tri.q, rn:tri.rn, inv:h.inv});
+    out.push({notes, rootName, q:tri.q, rn:tri.rn, inv:h.inv, deg:cd});
     topMidi += (sc[(td+1)%7]-sc[td]+12)%12;
   }
   return out;
@@ -851,12 +881,40 @@ function neckSVG(sel, faint, rootPc){
   for(let f=0;f<=NF;f++){ const fx=padL+f*cw; o+=`<line x1="${fx}" y1="${y(1)}" x2="${fx}" y2="${y(6)}" stroke="var(--bone-dim)" stroke-width="${f===0?4:1}" opacity="${f===0?.9:.45}"/>`; }
   for(let s=1;s<=6;s++) o+=`<line x1="${padL}" y1="${y(s)}" x2="${W-padL}" y2="${y(s)}" stroke="var(--bone-dim)" stroke-width="${0.8+s*0.3}" opacity=".6"/>`;
   for(let f=1;f<=NF;f++) o+=`<text x="${x(f)}" y="${H-10}" font-family="var(--mono)" font-size="10.5" fill="var(--bone-dim)" text-anchor="middle">${f}</text>`;
-  for(let s=1;s<=6;s++) for(let f=0;f<=NF;f++)
-    o+=`<rect x="${x(f)-cw/2}" y="${y(s)-ch/2}" width="${cw}" height="${ch}" fill="transparent" style="cursor:pointer" data-cs="${s}" data-cf="${f}"/>`;
-  faint.forEach(n=>o+=`<circle cx="${x(n.f)}" cy="${y(n.s)}" r="${r-3}" fill="none" stroke="var(--bone-dim)" stroke-width="1.4" opacity=".35" pointer-events="none"/>`);
+  /* a dot plays its own note; nothing else on the neck answers a click */
+  faint.forEach(n=>o+=`<circle cx="${x(n.f)}" cy="${y(n.s)}" r="${r-3}" fill="transparent" stroke="var(--bone-dim)" stroke-width="1.4" opacity=".35" style="cursor:pointer" data-ns="${n.s}" data-nf="${n.f}"/>`);
   sel.forEach(n=>{
-    o+=`<circle cx="${x(n.f)}" cy="${y(n.s)}" r="${r}" fill="${n.deg==='R'?'var(--brass)':'var(--bone)'}" pointer-events="none"/>`;
+    o+=`<circle cx="${x(n.f)}" cy="${y(n.s)}" r="${r}" fill="${n.deg==='R'?'var(--brass)':'var(--bone)'}" style="cursor:pointer" data-ns="${n.s}" data-nf="${n.f}"/>`;
     o+=`<text x="${x(n.f)}" y="${y(n.s)+3.8}" font-family="var(--mono)" font-size="11" font-weight="600" fill="var(--ink)" text-anchor="middle" pointer-events="none">${n.deg}</text>`;
+  });
+  return o+'</svg>';
+}
+
+/* Up the neck: every inversion of one closed set on one long neck, lowest position first. Each
+   shape is boxed and labelled underneath with its inversion and bottom note; open strings sit
+   left of the nut. groups: [{notes, inv, bassName, on}] sorted by position. */
+function upNeckSVG(groups){
+  const NF=15, cw=46, ch=30, padL=50, padR=14, padT=16, padB=72, r=10;
+  const W=padL+NF*cw+padR, H=padT+5*ch+padB;
+  const x=f=>padL+(f-0.5)*cw, y=s=>padT+(s-1)*ch;
+  let o=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${groups.map(g=>INV[g.inv]+', '+g.bassName.replace('b',' flat').replace('#',' sharp')+' on the bottom, frets '+g.notes.map(n=>n.f).join(' ')).join('; ')}">`;
+  for(const f of [3,5,7,9,15]) o+=`<circle cx="${x(f)}" cy="${padT+2.5*ch}" r="4" fill="var(--petrol-2)"/>`;
+  o+=`<circle cx="${x(12)}" cy="${padT+1.5*ch}" r="4" fill="var(--petrol-2)"/><circle cx="${x(12)}" cy="${padT+3.5*ch}" r="4" fill="var(--petrol-2)"/>`;
+  for(let f=0;f<=NF;f++){ const fx=padL+f*cw; o+=`<line x1="${fx}" y1="${y(1)}" x2="${fx}" y2="${y(6)}" stroke="var(--bone-dim)" stroke-width="${f===0?4:1}" opacity="${f===0?.9:.45}"/>`; }
+  for(let s=1;s<=6;s++) o+=`<line x1="${padL}" y1="${y(s)}" x2="${W-padR}" y2="${y(s)}" stroke="var(--bone-dim)" stroke-width="${0.8+s*0.3}" opacity=".6"/>`;
+  for(let f=1;f<=NF;f++) o+=`<text x="${x(f)}" y="${y(6)+ch/2+12}" font-family="var(--mono)" font-size="10.5" fill="var(--bone-dim)" text-anchor="middle">${f}</text>`;
+  groups.forEach(g=>{
+    const fs=g.notes.map(n=>n.f), ss=g.notes.map(n=>n.s);
+    const x0=x(Math.min(...fs))-r-5, x1=x(Math.max(...fs))+r+5, y0=y(Math.min(...ss))-r-4, y1=y(Math.max(...ss))+r+4;
+    const col=g.on?'var(--brass)':'var(--bone-dim)';
+    o+=`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="8" fill="none" stroke="${col}" stroke-width="${g.on?1.6:1}" opacity="${g.on?1:.55}" pointer-events="none"/>`;
+    const cx=Math.max(58, Math.min(W-58, (x0+x1)/2)), ly=y(6)+ch/2+30;
+    o+=`<text x="${cx}" y="${ly}" font-family="var(--mono)" font-size="12.5" fill="${g.on?'var(--brass)':'var(--bone)'}" text-anchor="middle" pointer-events="none">${INV[g.inv]}</text>`;
+    o+=`<text x="${cx}" y="${ly+15}" font-family="var(--mono)" font-size="12" fill="var(--bone-dim)" text-anchor="middle" pointer-events="none">${g.bassName.replace('b','♭').replace('#','♯')} on the bottom</text>`;
+    g.notes.forEach(n=>{
+      o+=`<circle cx="${x(n.f)}" cy="${y(n.s)}" r="${r}" fill="${n.deg==='R'?'var(--brass)':'var(--bone)'}" style="cursor:pointer" data-ns="${n.s}" data-nf="${n.f}"/>`;
+      o+=`<text x="${x(n.f)}" y="${y(n.s)+3.8}" font-family="var(--mono)" font-size="11" font-weight="600" fill="var(--ink)" text-anchor="middle" pointer-events="none">${n.deg}</text>`;
+    });
   });
   return o+'</svg>';
 }
@@ -1006,7 +1064,7 @@ function lyDownload(text, filename){
 <script>
 /* ===== ui ===== */
 const st = {tab:'shapes', pc:7, q:'maj', pos:'closed', set:'123', row:'top', sel:0, oct:{},
-            key:'F', scaleKey:'major', ksSet:'234', ksChoice:0,
+            key:'F', scaleKey:'major', ksSet:'234', ksRole:0,
             tbn:{view:'one', pc:0, q:'maj', cell:0, bassPc:7, sym:'13(sus4)', pos:'closed', set:'123', row:'middle', card:'0:0', mode:'reveal'},
             tier:'1', drMode:'reveal', custom:{pos:['closed'], sets:['123','234'], rows:['middle','bottom'], quals:['maj','min','dim','aug'], invs:[0,1,2]}};
 const el = id=>document.getElementById(id);
@@ -1061,9 +1119,9 @@ function renderShapes(){
   const rows = st.pos==='closed' ? Object.keys(CSETS) : Object.keys(OROWS);
   const shown = all ? rows : [st.pos==='closed'?st.set:st.row];
   el('sub').textContent = (st.pos==='closed'
-    ? 'Three chord tones within an octave, one per string. Cells run up the neck, as on pp. 40–41; the inversion is named on each card.'
+    ? 'Three chord tones within an octave, one per string. Cells run up the neck, as on pp. 40–41; the inversion is named over each shape.'
     : 'The closed voicing with its middle voice dropped an octave (pp. 42–43). Placements are found by pitch — "or" chips are the book\'s alternates.')
-    + ' Click a card to hear it and see it on the neck.';
+    + ' Click a shape to hear it.';
   el('rows').innerHTML = shown.map(k=>{
     const cells = shapeCells(st.pc, q, st.pos, k);
     const lbl = st.pos==='closed' ? CSETS[k].name.replace('Set ','') : OROWS[k].name;
@@ -1075,44 +1133,78 @@ function renderShapes(){
 function renderNeck(){
   const k = st.pos==='closed'?st.set:st.row;
   const cells = shapeCells(st.pc, st.q, st.pos, k);
-  const sel = cells[Math.min(st.sel, cells.length-1)];
+  const si = Math.min(st.sel, cells.length-1), sel = cells[si];
   if(!sel){ el('neck').innerHTML=''; return; }
-  const faint = cells.flatMap((c,i)=>i===Math.min(st.sel,cells.length-1)?[]:c.v.notes).filter(n=>n.f<=15);
-  el('neckTitle').textContent = 'neck · '+INV[sel.v.inv]+' of the '+(st.pos==='closed'?CSETS[k].name.toLowerCase():OROWS[k].name.toLowerCase())+' — click any position to change the root';
+  const where = st.pos==='closed'?CSETS[k].name.toLowerCase():OROWS[k].name.toLowerCase();
+  if(st.pos==='closed' && !el('allSets').checked){
+    /* one closed set: every inversion, every octave that fits, lowest position first */
+    const rootName = ROOTS[st.pc], octUp = st.oct[st.pos+k+si];
+    const groups = [0,1,2].flatMap(inv=>closedAll(st.pc, st.q, k, inv).map((v,j)=>{
+      const named = toneNamed(v, rootName, st.q);
+      return {notes:named.notes, inv, low:v.low, bassName:named.notes[0].name, on: inv===sel.v.inv && j===(octUp?1:0)};
+    })).sort((a,b)=>a.low-b.low);
+    el('neckTitle').textContent = 'up the neck · '+where+' — every inversion, from the lowest position. A dot plays its note.';
+    el('neck').innerHTML = upNeckSVG(groups);
+    el('neckList').hidden = false;
+    el('neckList').innerHTML = groups.map((g,i)=>{ const lo=Math.min(...g.notes.map(n=>n.f));
+      return `<li class="${g.on?'on':''}">${i+1}. <b>${INV[g.inv]}</b>, ${g.bassName.replace('b','♭').replace('#','♯')} on the bottom, ${g.notes.every(n=>n.f===0)?'open strings':'fret '+lo}</li>`; }).join('');
+    return;
+  }
+  el('neckList').hidden = true;
+  const faint = cells.flatMap((c,i)=>i===si?[]:c.v.notes).filter(n=>n.f<=15);
+  el('neckTitle').textContent = 'neck · '+INV[sel.v.inv]+' of the '+where+'. A dot plays its note.';
   el('neck').innerHTML = neckSVG(sel.v.notes.filter(n=>n.f<=15), faint, st.pc);
 }
 
 /* ---------- Key study tab ---------- */
+const KS_AS = ['root','3rd','5th'];
+function ksSetName(setId){ const o=ksOpenRow(setId); return o ? 'Open · '+OROWS[o].name.toLowerCase() : CSETS[setId].name; }
 function renderKey(){
   syncControls();
-  const open = ksOpenRow(st.ksSet);
-  const e = entryNote(st.key, st.scaleKey, st.ksSet);
-  const hs = harmonizations(st.key, st.scaleKey, st.ksSet);
-  if(!hs[st.ksChoice].playable) st.ksChoice = hs.findIndex(h=>h.playable);
-  if(st.ksChoice < 0){
-    st.ksChoice = 0;
-    el('harm').innerHTML = hs.map((h,i)=>`<button data-h="${i}" disabled>${h.as} of ${esc(h.sym)}<small>no playable voicings down here</small></button>`).join('');
-    el('ksRow').innerHTML = ''; st.run = null;
-    el('ksTitle').innerHTML = st.key;
-    el('ksSub').textContent = 'No harmonization of this entry note fits '+(open?'open voicings':'this set')+' this low on the neck. Pick another set or row.';
-    el('ksHint').textContent = '';
-    return;
-  }
-  el('harm').innerHTML = hs.map((h,i)=>`<button data-h="${i}" aria-pressed="${st.ksChoice===i}" ${h.playable?'':'disabled'}>${h.as} of ${esc(h.sym)}<small>${h.playable?'fixes '+(open?'open ':'')+INV[h.inv]+' for the run':(open?'no playable open voicing down here':'first chord falls off the nut here')}</small></button>`).join('');
-  const run = keyRun(st.key, st.scaleKey, st.ksSet, st.ksChoice);
-  st.run = el('descend').checked ? run.slice().reverse() : run;
+  const open = ksOpenRow(st.ksSet), role = st.ksRole, desc = el('descend').checked;
+  const all = el('ksAll').checked;
+  el('ksSetsNote').hidden = !all;
+  /* each harmonization at the position where it fits; the chosen one is never swapped for another */
+  const fits = [0,1,2].map(r=>keyFit(st.key, st.scaleKey, st.ksSet, r));
+  el('harm').innerHTML = fits.map((f,i)=>{
+    if(!f) return `<button data-h="${i}" aria-pressed="${role===i}">${KS_AS[i]}<small>no playable ${open?'open ':''}voicings on this ${open?'row':'set'}</small></button>`;
+    return `<button data-h="${i}" aria-pressed="${role===i}">${f.h.as} of ${esc(f.h.sym)}<small>${(open?'open ':'')+INV[f.h.inv]} for the whole walk${f.skip?' · starts higher, where it fits':''}</small></button>`; }).join('');
   const scaleName = st.scaleKey==='major'?'major':'harmonic minor';
   el('ksTitle').innerHTML = st.key+' <span class="q" style="font-size:.7em;vertical-align:0">'+scaleName+'</span>';
-  const names = keySpell(st.key, st.scaleKey);
-  el('ksSub').textContent = 'Exploring Triads, Ex. 8 (p. 81)'+(open?' — with open voicings (an extension; the book prescribes closed sets)':'')+'. Entry note: the lowest in-key note on the '+
-    ['','1st','2nd','3rd'][ksTopString(st.ksSet)]+' string — '+names[e.deg]+' at fret '+e.fret+
-    ', harmonized as the '+hs[st.ksChoice].as+' of '+hs[st.ksChoice].sym+' ('+(open?'open ':'')+INV[hs[st.ksChoice].inv]+' throughout). '+
-    (el('descend').checked?'Descending.':'Ascending through all seven diatonic chords plus the octave.');
-  el('ksRow').innerHTML = st.run.map((c,i)=>`<div class="card" data-run="${i}" data-notes='${JSON.stringify(c.notes)}'>
-      <div class="rn">${c.rn}</div><div class="nm">${fmt(c.rootName, TRI[c.q].sym)}</div>
+  const fit = fits[role];
+  /* the heading states the setting, so it cannot change unnoticed */
+  const invOf = setId => INV[(ksOpenRow(setId) ? [2,0,1] : [1,2,0])[role]];
+  el('ksSetting').textContent = 'Melody note is the '+KS_AS[role]+': '+(all ? 'the same shape on every set' : (open?'open ':'')+invOf(st.ksSet)+' shapes');
+  st.run = fit ? (desc ? fit.run.slice().reverse() : fit.run) : null;
+  el('play').disabled = el('lily').disabled = !fit;
+  const shown = all ? [...Object.keys(CSETS), ...(open?[st.ksSet]:[])] : [st.ksSet];
+  const rowHTML = (setId, f)=>{
+    if(!f) return `<p class="sub">The ${KS_AS[role]} harmonization has no playable ${ksOpenRow(setId)?'open voicings on this row':'voicings on this set'}. The setting is unchanged; pick another set or row to keep going.</p>`;
+    const run = desc ? f.run.slice().reverse() : f.run;
+    return '<div class="row">'+run.map((c,i)=>`<div class="card${c.deg===0?' home':''}" data-run="${i}" data-notes='${JSON.stringify(c.notes)}'>
+      <div class="rn">${c.rn}</div><div class="hm">${c.deg===0?'home':''}</div><div class="nm">${fmt(c.rootName, TRI[c.q].sym)}</div>
       ${boxSVG(c, el('labels').checked, 132)}
-      ${chordStaffSVG(c.notes,{tab:true})}</div>`).join('');
-  el('ksHint').textContent = 'Say the roman numeral as you play each chord, and think about how every note relates to the key. Change the harmonization and the whole ladder re-voices; change the set and the entry note moves.';
+      ${chordStaffSVG(c.notes,{tab:true})}</div>`).join('')+'</div>';
+  };
+  el('ksRow').innerHTML = shown.map(setId=>{
+    const f = setId===st.ksSet ? fit : keyFit(st.key, st.scaleKey, setId, role);
+    if(!all) return rowHTML(setId, f);
+    return `<div class="setrow"><div class="rlbl">${ksSetName(setId).replace('Set ','')}${setId===st.ksSet?'<br>▸ Play':''}</div><div style="min-width:0">${rowHTML(setId, f)}</div></div>`;
+  }).join('');
+  if(!fit){
+    el('ksCap').textContent = ''; el('ksSub').textContent = ''; el('ksHint').textContent = '';
+    return;
+  }
+  const first = fit.run[0], startsHome = first.deg===0;
+  el('ksCap').textContent = (all
+      ? 'Each walk starts at the lowest position on its string set'+(desc?' and is shown from the top down':' and climbs')+', so most do not start on '+fit.run.find(c=>c.deg===0).rn+'.'
+      : 'The walk starts at the lowest position on this string set'+(fit.skip?' where these shapes fit':'')+(desc?' and is shown from the top down':' and climbs')+
+        (startsHome ? ': here that is '+first.rn+'.' : ': here that is '+first.rn+', not '+fit.run.find(c=>c.deg===0).rn+'.'));
+  const names = keySpell(st.key, st.scaleKey);
+  el('ksSub').textContent = 'Exploring Triads, Ex. 8 (p. 81)'+(open?', with open voicings (an extension; the book prescribes closed sets)':'')+'. Entry note on the '+
+    ['','1st','2nd','3rd'][ksTopString(st.ksSet)]+' string: '+names[fit.e.deg]+' at fret '+fit.e.fret+
+    ', harmonized as the '+fit.h.as+' of '+fit.h.sym+'. All seven diatonic chords plus the octave.';
+  el('ksHint').textContent = 'Say the roman numeral as you play each chord, and think about how every note relates to the key.';
 }
 /* metronome: 25 ms interval / 130 ms lookahead; chords strummed on the beat,
    count-in clicks quarters. No visual motion — audio only. */
@@ -1413,20 +1505,21 @@ function renderCustom(){
 (function init(){
   document.body.insertAdjacentHTML('afterbegin', NOTE_DEFS);
   el('roots').innerHTML = ROOTS.map((r,i)=>`<button data-pc="${i}">${r}</button>`).join('');
-  el('keys').innerHTML = KEYS.map(k=>`<button data-k="${k}">${k}</button>`).join('');
+  el('keys').innerHTML = ROOTS.map(k=>`<button data-k="${k}">${k}</button>`).join('');   // same order as the Root ring on Shapes
   el('quals').innerHTML = Object.entries(TRI).map(([k,q])=>`<button data-q="${k}">${q.sym||'maj'}</button>`).join('');
   el('roots').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.pc=+b.dataset.pc; st.sel=0; st.oct={}; st.altPick={}; renderShapes(); }});
-  el('keys').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.key=b.dataset.k; st.ksChoice=0; renderKey(); }});
+  el('keys').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.key=b.dataset.k; renderKey(); }});
   el('quals').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.q=b.dataset.q; st.sel=0; st.oct={}; st.altPick={}; renderShapes(); }});
   el('posPick').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.pos=b.dataset.p; st.sel=0; st.oct={}; st.altPick={}; renderShapes(); }});
   el('sets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
     if(st.pos==='closed') st.set=b.dataset.id; else st.row=b.dataset.id; st.sel=0; renderShapes(); });
-  el('ksSets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.ksSet=b.dataset.id; st.ksChoice=0; renderKey(); }});
-  el('harm').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.ksChoice=+b.dataset.h; renderKey(); }});
+  el('ksSets').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ st.ksSet=b.dataset.id; renderKey(); }});
+  el('harm').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ stop(); st.ksRole=+b.dataset.h; renderKey(); }});
   el('allSets').addEventListener('change', renderShapes);
   el('labels').addEventListener('change',()=>{ if(st.tab==='shapes') renderShapes(); else if(st.tab==='key') renderKey(); else if(st.tab==='tbn') renderTbn(); });
-  el('scale').addEventListener('change',e=>{ st.scaleKey=e.target.value; st.ksChoice=0; renderKey(); });
+  el('scale').addEventListener('change',e=>{ st.scaleKey=e.target.value; renderKey(); });
   el('descend').addEventListener('change', renderKey);
+  el('ksAll').addEventListener('change', renderKey);
   el('tShapes').addEventListener('click',()=>setTab('shapes'));
   el('tKey').addEventListener('click',()=>setTab('key'));
   el('tDrill').addEventListener('click',()=>setTab('drill'));
@@ -1465,7 +1558,7 @@ function renderCustom(){
   el('lily').addEventListener('click',()=>{
     if(!st.run) return;
     const bars=[]; for(let i=0;i<st.run.length;i+=4) bars.push(st.run.slice(i,i+4).map(c=>({ch:{rootName:c.rootName, quality:c.q}, v:{notes:c.notes}})));
-    const hs=harmonizations(st.key, st.scaleKey, st.ksSet)[st.ksChoice];
+    const hs=keyFit(st.key, st.scaleKey, st.ksSet, st.ksRole).h;
     const setName = ksOpenRow(st.ksSet) ? 'Open voicings · '+OROWS[ksOpenRow(st.ksSet)].name.toLowerCase() : CSETS[st.ksSet].name;
     lyDownload(lyDocument(bars,{title:st.key+' '+(st.scaleKey==='major'?'major':'harmonic minor')+' — Exploring Triads',
       part:'Guitar', source:'Flynn, Jazz Guitar Technique Handbook\nEx. 8 · '+setName+' · '+hs.as+' of '+hs.sym, style:'Swing', bpm:+el('bpm').value||80}),'triad-key-study.ly');
@@ -1487,9 +1580,9 @@ function renderCustom(){
     if(card.dataset.i!==undefined && st.tab==='shapes'){ st.sel=+card.dataset.i; renderShapes(); }
     strum(JSON.parse(card.dataset.notes));
   });
+  /* a dot on the neck plays that one note. It changes nothing: the root moves only from the Root selector */
   el('neck').addEventListener('click',e=>{
-    const r=e.target.closest('rect[data-cs]'); if(!r) return;
-    st.pc=(OPEN[+r.dataset.cs]+ +r.dataset.cf)%12; st.sel=0; st.oct={}; st.altPick={}; renderShapes();
+    const d=e.target.closest('circle[data-ns]'); if(d) strum([{s:+d.dataset.ns, f:+d.dataset.nf}]);
   });
   document.addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT') return;
     if(e.code==='Space' && st.tab==='key'){ e.preventDefault(); play(); } });

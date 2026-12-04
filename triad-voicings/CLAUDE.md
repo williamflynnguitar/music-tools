@@ -90,9 +90,8 @@ Shapes tab; no Through-changes tab in v1 (left out entirely, per brief).
   Inversion Drill engraver" but that app has no live staff renderer, so
   this one is new here). Accidentals stack leftward when they collide.
   Key-study cells add TAB digits under the staff.
-- Full-neck view (Shapes tab): the selected inversion's three notes on a
-  0–15 neck, other shown inversions faint; click any position to re-root,
-  as in Arpeggio Practice.
+- Neck panel (Shapes tab): see "Lesson-feedback pass (Dec 2026)". The
+  click-to-re-root it used to carry is gone and must not come back.
 
 ## Known engine-vs-book differences (deliberate)
 
@@ -260,3 +259,58 @@ instances of the two old cut-off classes, 0 after).
 
 ## Practice strip (Sep 2026)
 Carries the shared bottom strip (Metronome and Benchmarks; this page's list is generated from `briefs/benchmarks.md` — edit it there and run `node scripts/benchmarks-sync.js`) — see root `CLAUDE.md`, "Practice strip". Synced from `arpeggios-deck` by `scripts/strip-sync.js`; never hand-edit the copy. The Key study `play()` calls `window.pfMetronomeStop()`, so it stops the strip's metronome (William, 2026-09-19). The Key tab binds space to Play; while the Metronome panel is open the strip takes space first.
+
+## Lesson-feedback pass (Dec 2026)
+Students in a live lesson said the app is easy to move around in but does not
+always do what they expect. **The rule for this app and Shell Builder: a click
+never changes state the user did not ask to change, and no click on a diagram
+changes a selector.** check.js section 10 holds the engine side of it.
+
+- **Neck: click-to-change-root removed.** It was the only diagram click that
+  rewrote a selector. The root moves only from the Root ring. A dot plays its
+  own note (`circle[data-ns]`); nothing else on the neck answers a click.
+- **Up the neck** (`upNeckSVG`): with Closed and one set chosen, the neck
+  panel shows every inversion in every octave `closedAll` produces, lowest
+  position first, each boxed and labelled with its inversion and bottom note.
+  The same labels are repeated as text under the drawing (`#neckList`),
+  because the drawing shrinks with the page and the text does not. G on 2-3-4
+  starts with the open strings in 2nd inversion. In Open or with "all sets"
+  on, the panel is the old selected-shape neck, minus the click.
+- **Key study, the setting holds.** `st.ksRole` (0/1/2 = the entry note is
+  the root / 3rd / 5th) replaced `ksChoice`. Changing key, set or tonality
+  used to reset it to root, and `renderKey` silently hopped to another
+  harmonization when the chosen one was unplayable. Both are gone. The heading
+  states the setting ("Melody note is the root: 1st inversion shapes").
+- **`keyFit`, William's ruling 2026-12-03 (he approved it as the default I
+  proposed):** where the chosen harmonization's first chord falls off the nut
+  at the lowest entry note, the walk starts on the next in-key note up where
+  the shape fits, and the caption says "where these shapes fit". 86 of the
+  504 role × key × tonality × set combinations start higher; every closed set
+  now fits all three roles; Ex. 8 is untouched. `harmonizations`, `entryNote`
+  and `keyRunRaw` take an optional `skip`; without it they behave as before.
+  Six open-bottom combinations still fit nothing: the page says so and leaves
+  the setting alone.
+- **Key study, the start is legible.** One-line caption ("starts at the
+  lowest position on this string set and climbs: here that is V, not I"),
+  roman numerals at 20px, the I chord bordered in brass and tagged "home".
+  No "start on I" option, on his instruction.
+- **Key ring** is in the Root ring's chromatic order (it was in fourths).
+  `KEYS` itself is unchanged; check.js still walks it.
+- **"all sets" in Key study**: one row per closed set, each from its own
+  entry note, same role. Play and Download .ly take one run, so they use the
+  picked set, marked "▸ Play". A picked open row is added as a fifth row.
+
+### Deferred, and proposals awaiting William
+- Up the neck for **open rows** (alternates and five-string spreads need a
+  labelling scheme of their own).
+- Open rows in the Key study's "all sets" view.
+- A card click in Shapes still selects that card and moves the neck highlight
+  to it. It changes no selector, so it stayed.
+- Switching to the Drill tab still deals a new question each visit.
+- **Proposal only, not built:** a "More" group per tab, closed on load, for
+  the secondary controls (Shapes: Closed/Open, all sets, chord tones, play on
+  click; Key study: Tonality, Harmonize as, rate, count-in, descending,
+  Download .ly; Over a bass note: triad shapes; Drill: Custom).
+- **Proposal only, not built:** merging with Shell Builder, or taking its
+  three-tab layout. Recommendation given: stay separate, share tab order,
+  keep Over a bass note as a fourth tab. See the session report of 2026-12-03.
