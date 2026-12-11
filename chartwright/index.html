@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Chartwright</title>
 <!-- Link preview -->
 <meta property="og:type" content="website">
@@ -235,6 +236,19 @@ button,.ch,.sec-label{touch-action:manipulation}
   .sheet.size-l .lyr, .sheet.size-l .ch { font-size: 1.22rem; }
   .sheet.size-l .chord { font-size: 1.08rem; }
 
+  /* ---------- two columns ----------
+     The sheet keeps its page width, so what fits a column on screen fits
+     one on paper. Sections stay whole; a line too wide for its column is
+     flagged on screen (never in print) rather than silently overlapping. */
+  .sheet.cols-2 .chartbody {
+    column-count: 2; column-gap: 34px; column-rule: 1px solid var(--rule);
+    overflow-x: visible;
+  }
+  .sheet.cols-2 { max-width: 824px; }   /* 720px of content: a Letter or A4 page inside its margins */
+  .sheet.cols-2 .section { break-inside: avoid; }
+  .sheet.cols-2 .line.over { box-shadow: 3px 0 0 var(--danger); }
+  .colwarn { color: var(--danger); font-size: .78rem; margin: -8px 0 14px; }
+
   .hint { color: var(--faint); font-size: .78rem; margin-top: 34px; line-height: 1.7; }
   .hint b { color: var(--muted); font-weight: 600; }
 
@@ -300,6 +314,10 @@ button,.ch,.sec-label{touch-action:manipulation}
     .sheet { padding: 26px 20px 40px; }
     .sheetwrap { padding: 4px 10px 60px; }
   }
+  /* a phone has no room for two columns; the printed page still gets them */
+  @media screen and (max-width: 640px) {
+    .sheet.cols-2 .chartbody { column-count: 1; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .sidebar, .sec-tools { transition: none; }
   }
@@ -307,7 +325,9 @@ button,.ch,.sec-label{touch-action:manipulation}
   /* ---------- print ---------- */
   @media print {
     body { background: #fff; }
-    .sidebar, .topbar, .toolbar, .hint, .sec-tools, .addline, .pop, .overlay { display: none !important; }
+    .sidebar, .topbar, .toolbar, .hint, .sec-tools, .addline, .pop, .overlay, .colwarn { display: none !important; }
+    .sheet.cols-2 .chartbody { column-rule-color: #999; }
+    .sheet.cols-2 .line.over { box-shadow: none; }
     .sheetwrap { padding: 0; overflow: visible; }
     .sheet { box-shadow: none; max-width: 100%; padding: 0; border-radius: 0; background: #fff; }
     .sheet-head { border-color: #000; }
@@ -432,7 +452,8 @@ button,.ch,.sec-label{touch-action:manipulation}
    Chartwright — chord charts with self-adjusting spacing.
    Data model:
      state = { v, savedAt, currentId, songs: [song] }
-     song  = { id, title, artist, meta, size, flats, sections: [sec] }
+     song  = { id, title, artist, meta, size, cols, flats, sections: [sec] }
+             cols = 2 lays the sections out in two columns; absent means 1
      sec   = { id, label, lines: [line] }
      line  = { id, text, chords: [{ id, pos, sym }] }   pos = char index
    A line with text === "" is an instrumental line: chords sit on a
@@ -785,7 +806,7 @@ function renderSidebar() {
 function renderSheet() {
   const song = currentSong();
   const sheet = document.getElementById("sheet");
-  sheet.className = "sheet size-" + (song.size || "m");
+  sheet.className = "sheet size-" + (song.size || "m") + (song.cols === 2 ? " cols-2" : "");
   sheet.textContent = "";
 
   /* head */
@@ -820,7 +841,16 @@ function renderSheet() {
   } else {
     const chartbody = el("div", "chartbody");
     song.sections.forEach((sec, i) => chartbody.appendChild(buildSection(song, sec, i)));
+    if (song.cols === 2) {
+      const warn = el("div", "colwarn");
+      warn.id = "colWarn"; warn.hidden = true;
+      sheet.appendChild(warn);
+    }
     sheet.appendChild(chartbody);
+    if (song.cols === 2) {
+      checkColumnFit();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(checkColumnFit);
+    }
   }
 
   const hint = el("div", "hint");
@@ -828,6 +858,25 @@ function renderSheet() {
   sheet.appendChild(hint);
   updateUndoBtns();
 }
+
+/* Two-column mode: mark any line wider than its column. Lines never wrap
+   (chords sit over syllables), so a long one would run into the next column. */
+function checkColumnFit() {
+  const sheet = document.getElementById("sheet");
+  const warn = document.getElementById("colWarn");
+  if (!warn || !sheet.classList.contains("cols-2")) return;
+  let n = 0;
+  sheet.querySelectorAll(".chartbody .line").forEach(line => {
+    const over = line.scrollWidth > line.clientWidth + 1;
+    line.classList.toggle("over", over);
+    line.title = over ? "Too wide for a column" : "";
+    if (over) n++;
+  });
+  warn.hidden = !n;
+  warn.textContent = n ? (n === 1 ? "1 line is" : n + " lines are") +
+    " too wide for a column (marked in red). Try size S, or break the line in two." : "";
+}
+window.addEventListener("resize", checkColumnFit);
 
 function buildToolbar(song) {
   const bar = el("div", "toolbar");
@@ -852,6 +901,12 @@ function buildToolbar(song) {
   ["s", "m", "l"].forEach(sz => {
     const b = mk(sz.toUpperCase(), "Text size", () => { song.size = sz; markDirty(); renderSheet(); });
     if ((song.size || "m") === sz) b.style.color = "var(--chord)";
+  });
+  bar.appendChild(el("span", "sep"));
+  [1, 2].forEach(n => {
+    const b = mk(n + " col", n === 1 ? "One column" : "Two columns, on screen and in print",
+      () => { if (n === 2) song.cols = 2; else delete song.cols; markDirty(); renderSheet(); });
+    if ((song.cols === 2 ? 2 : 1) === n) b.style.color = "var(--chord)";
   });
   bar.appendChild(el("span", "sep"));
   const u = mk("↶", "Undo (⌘Z)", undo); u.id = "undoBtn";
